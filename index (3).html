@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JEJAK SAHABAT BUMI - Deteksi Sampah AI</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #eef5f0;
+            color: #243429;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 16px;
+            margin: 0;
+        }
+        h1 {
+            color: #1b5e20;
+            margin: 4px 0;
+            font-size: 24px;
+            text-align: center;
+            letter-spacing: 0.5px;
+        }
+        p.subtitle {
+            color: #4f6355;
+            margin: 0 0 16px 0;
+            font-size: 14px;
+            text-align: center;
+            max-width: 520px;
+        }
+        .container {
+            background: #ffffff;
+            padding: 20px;
+            border-radius: 18px;
+            box-shadow: 0 6px 20px rgba(27, 94, 32, 0.08);
+            max-width: 560px;
+            width: 100%;
+            text-align: center;
+        }
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            justify-content: center;
+            margin-bottom: 14px;
+        }
+        button {
+            border: none;
+            padding: 10px 14px;
+            font-size: 13.5px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.2s ease;
+        }
+        #start-btn { background-color: #2e7d32; color: #ffffff; }
+        #start-btn:hover { background-color: #1b5e20; }
+        .btn-cam { background-color: #e3f2fd; color: #0d47a1; border: 1px solid #90caf9; }
+        .btn-secondary { background-color: #e8f5e9; color: #1b5e20; border: 1px solid #a5d6a7; }
+        .btn-secondary.active { background-color: #1b5e20; color: #ffffff; }
+        .btn-quiz { background-color: #fff3e0; color: #e65100; border: 1px solid #ffcc80; }
+        .btn-quiz.active { background-color: #ef6c00; color: #ffffff; }
+
+        .stage {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            max-height: 360px;
+            margin: 10px auto;
+            border-radius: 14px;
+            overflow: hidden;
+            border: 3px solid #d8e6dc;
+            background: #111814;
+        }
+        video, canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .quiz-panel {
+            display: none;
+            background: #fff8e1;
+            border: 1px solid #ffe082;
+            border-radius: 12px;
+            padding: 12px 14px;
+            margin-top: 12px;
+            text-align: left;
+        }
+        .quiz-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: bold;
+            color: #e65100;
+            margin-bottom: 6px;
+            font-size: 14px;
+        }
+        .score-pill {
+            background: #ef6c00;
+            color: #ffffff;
+            padding: 3px 10px;
+            border-radius: 20px;
+            font-size: 12.5px;
+        }
+
+        .result-box {
+            margin-top: 14px;
+            padding: 14px 16px;
+            border-radius: 12px;
+            background-color: #f6f8f7;
+            border-left: 6px solid #9e9e9e;
+            text-align: left;
+        }
+        .organik { background-color: #e8f5e9; border-left-color: #2e7d32; }
+        .anorganik { background-color: #fffde7; border-left-color: #f9a825; }
+        .badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+            color: #ffffff;
+            margin-bottom: 6px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>🌍 JEJAK SAHABAT BUMI</h1>
+    <p class="subtitle">Deteksi sampah organik dan anorganik secara langsung lewat kamera HP atau laptop</p>
+
+    <div class="container">
+        <div class="controls">
+            <button id="start-btn" onclick="startApp()">Mulai Kamera</button>
+            <button id="cam-btn" class="btn-cam" onclick="switchCamera()">🔄 Kamera: Belakang</button>
+            <button id="voice-btn" class="btn-secondary active" onclick="toggleVoice()">🔊 Suara: ON</button>
+            <button id="quiz-btn" class="btn-quiz" onclick="toggleQuiz()">🎯 Mode Kuis: OFF</button>
+        </div>
+
+        <div class="stage">
+            <video id="webcam" autoplay playsinline muted></video>
+            <canvas id="overlay"></canvas>
+        </div>
+
+        <div id="quiz-panel" class="quiz-panel">
+            <div class="quiz-header">
+                <span>🎯 Tantangan JEJAK SAHABAT BUMI</span>
+                <span id="score-display" class="score-pill">Skor: 0</span>
+            </div>
+            <div id="mission-text" style="font-size: 14px; color: #333;">
+                Tekan "Mulai Kamera" untuk memulai tantangan!
+            </div>
+        </div>
+
+        <div id="result-box" class="result-box">
+            <span id="status-badge" class="badge" style="background:#9e9e9e;">JEJAK SAHABAT BUMI</span>
+            <h3 id="result-title" style="margin: 4px 0; font-size: 17px;">Siap Mendeteksi...</h3>
+            <p id="result-desc" style="margin: 0; font-size: 14px; line-height: 1.5;">
+                Arahkan buah, sayuran, tanaman, botol, gelas, buku, atau benda sehari-hari lainnya ke kamera.
+            </p>
+        </div>
+    </div>
+
+    <script>
+        // Daftar kategori objek bawaan COCO-SSD yang diperluas
+        const ORGANIK_ITEMS = [
+            "banana", "apple", "orange", "broccoli", "carrot",
+            "sandwich", "cake", "donut", "hot dog", "pizza",
+            "potted plant"
+        ];
+
+        const ANORGANIK_ITEMS = [
+            "bottle", "cup", "wine glass", "fork", "knife",
+            "spoon", "bowl", "scissors", "book", "cell phone",
+            "laptop", "keyboard", "mouse", "remote", "toothbrush",
+            "hair drier", "backpack", "handbag", "suitcase",
+            "umbrella", "clock", "vase"
+        ];
+
+        // Terjemahan label bawaan COCO-SSD ke bahasa Indonesia
+        const LABEL_ID = {
+            "banana": "pisang",
+            "apple": "apel",
+            "orange": "jeruk",
+            "broccoli": "brokoli",
+            "carrot": "wortel",
+            "sandwich": "roti lapis",
+            "cake": "kue",
+            "donut": "donat",
+            "hot dog": "roti sosis",
+            "pizza": "makanan piza",
+            "potted plant": "tanaman pot / daun",
+            "bottle": "botol",
+            "cup": "gelas",
+            "wine glass": "gelas kaca",
+            "fork": "garpu",
+            "knife": "pisau",
+            "spoon": "sendok",
+            "bowl": "mangkuk",
+            "scissors": "gunting",
+            "book": "buku / kertas",
+            "cell phone": "ponsel",
+            "laptop": "laptop",
+            "keyboard": "papan ketik",
+            "mouse": "tetikus",
+            "remote": "remot",
+            "toothbrush": "sikat gigi",
+            "hair drier": "pengering rambut",
+            "backpack": "tas ransel",
+            "handbag": "tas tangan",
+            "suitcase": "koper",
+            "umbrella": "payung",
+            "clock": "jam",
+            "vase": "vas"
+        };
+
+        let detector = null;
+        let currentStream = null;
+        let facingMode = "environment";
+        let isRunning = false;
+        let loopId = null;
+        let voiceEnabled = true;
+        let quizEnabled = false;
+        let score = 0;
+        let currentTarget = "";
+        let lastSpoken = "";
+        let lastSpeakTime = 0;
+        let missionCooldown = false;
+
+        const video = document.getElementById("webcam");
+        const canvas = document.getElementById("overlay");
+        const ctx = canvas.getContext("2d");
+
+        function translateLabel(rawLabel) {
+            const clean = rawLabel.toLowerCase();
+            return LABEL_ID[clean] || rawLabel;
+        }
+
+        function updateCamButtonLabel() {
+            const camBtn = document.getElementById("cam-btn");
+            camBtn.innerText = facingMode === "environment"
+                ? "🔄 Kamera: Belakang"
+                : "🔄 Kamera: Depan";
+        }
+
+        async function setupCamera() {
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => track.stop());
+            }
+
+            const constraints = {
+                video: {
+                    facingMode: { ideal: facingMode },
+                    width: { ideal: 640 },
+                    height: { ideal: 480 }
+                },
+                audio: false
+            };
+
+            currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+            video.srcObject = currentStream;
+
+            await new Promise((resolve) => {
+                video.onloadedmetadata = () => resolve();
+            });
+
+            canvas.width = video.videoWidth || 640;
+            canvas.height = video.videoHeight || 480;
+            updateCamButtonLabel();
+        }
+
+        async function startApp() {
+            if (isRunning) return;
+            const startBtn = document.getElementById("start-btn");
+            startBtn.innerText = "Memuat AI...";
+            startBtn.disabled = true;
+
+            try {
+                if (!detector) {
+                    detector = await cocoSsd.load();
+                }
+                await setupCamera();
+
+                isRunning = true;
+                startBtn.style.display = "none";
+                if (quizEnabled) generateMission();
+                detectFrame();
+            } catch (err) {
+                startBtn.innerText = "Mulai Kamera";
+                startBtn.disabled = false;
+                alert("Kamera tidak dapat diakses. Pastikan izin kamera aktif dan halaman dibuka lewat koneksi aman (HTTPS / localhost).");
+            }
+        }
+
+        async function switchCamera() {
+            facingMode = facingMode === "environment" ? "user" : "environment";
+            updateCamButtonLabel();
+
+            if (!isRunning) return;
+
+            if (loopId) {
+                cancelAnimationFrame(loopId);
+                loopId = null;
+            }
+
+            try {
+                await setupCamera();
+                detectFrame();
+            } catch (err) {
+                alert("Gagal mengganti kamera pada perangkat ini.");
+            }
+        }
+
+        function toggleVoice() {
+            voiceEnabled = !voiceEnabled;
+            const btn = document.getElementById("voice-btn");
+            btn.innerText = voiceEnabled ? "🔊 Suara: ON" : "🔇 Suara: OFF";
+            btn.classList.toggle("active", voiceEnabled);
+            if (!voiceEnabled && "speechSynthesis" in window) {
+                window.speechSynthesis.cancel();
+            }
+        }
+
+        function toggleQuiz() {
+            quizEnabled = !quizEnabled;
+            const btn = document.getElementById("quiz-btn");
+            const panel = document.getElementById("quiz-panel");
+
+            btn.innerText = quizEnabled ? "🎯 Mode Kuis: ON" : "🎯 Mode Kuis: OFF";
+            btn.classList.toggle("active", quizEnabled);
+            panel.style.display = quizEnabled ? "block" : "none";
+
+            if (quizEnabled && isRunning) {
+                generateMission();
+            }
+        }
+
+        function generateMission() {
+            const options = ["Organik", "Anorganik"];
+            currentTarget = options[Math.floor(Math.random() * options.length)];
+            document.getElementById("mission-text").innerHTML =
+                `Tunjukkan benda <strong>${currentTarget}</strong> ke kamera di proyek JEJAK SAHABAT BUMI!`;
+            speak(`Tantangan baru! Tunjukkan benda ${currentTarget}.`, true);
+        }
+
+        function speak(text, force = false) {
+            if (!voiceEnabled || !("speechSynthesis" in window)) return;
+            const now = Date.now();
+            if (!force && text === lastSpoken && now - lastSpeakTime < 4500) return;
+
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = "id-ID";
+            utterance.rate = 1.0;
+            window.speechSynthesis.speak(utterance);
+
+            lastSpoken = text;
+            lastSpeakTime = now;
+        }
+
+        function classifyLabel(label) {
+            const clean = label.toLowerCase();
+            if (ORGANIK_ITEMS.includes(clean)) return "Organik";
+            if (ANORGANIK_ITEMS.includes(clean)) return "Anorganik";
+            return "Lainnya";
+        }
+
+        async function detectFrame() {
+            if (!isRunning || !detector) return;
+
+            const predictions = await detector.detect(video);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            let detectedCategory = null;
+            let detectedLabelId = "";
+            let detectedConfidence = 0;
+
+            predictions.forEach((pred) => {
+                if (pred.score < 0.55) return;
+
+                const category = classifyLabel(pred.class);
+                const labelId = translateLabel(pred.class);
+                const [x, y, width, height] = pred.bbox;
+
+                let color = "#90a4ae";
+                if (category === "Organik") color = "#2e7d32";
+                if (category === "Anorganik") color = "#f9a825";
+
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 3;
+                ctx.strokeRect(x, y, width, height);
+
+                const statusText = category === "Lainnya" ? "Umum" : category;
+                const text = `${labelId} (${statusText}) ${Math.round(pred.score * 100)}%`;
+                ctx.font = "bold 14px Segoe UI";
+                const textWidth = ctx.measureText(text).width;
+                ctx.fillStyle = color;
+                ctx.fillRect(x, Math.max(0, y - 24), textWidth + 12, 24);
+
+                ctx.fillStyle = category === "Anorganik" ? "#111" : "#fff";
+                ctx.fillText(text, x + 6, Math.max(17, y - 7));
+
+                if (!detectedCategory && (category === "Organik" || category === "Anorganik")) {
+                    detectedCategory = category;
+                    detectedLabelId = labelId;
+                    detectedConfidence = Math.round(pred.score * 100);
+                }
+            });
+
+            updateResultBox(detectedCategory, detectedLabelId, detectedConfidence);
+            loopId = requestAnimationFrame(detectFrame);
+        }
+
+        function updateResultBox(category, labelId, confidence) {
+            const box = document.getElementById("result-box");
+            const badge = document.getElementById("status-badge");
+            const title = document.getElementById("result-title");
+            const desc = document.getElementById("result-desc");
+
+            if (!category) {
+                box.className = "result-box";
+                badge.style.background = "#9e9e9e";
+                badge.innerText = "JEJAK SAHABAT BUMI";
+                title.innerText = "Arahkan Objek ke Kamera";
+                desc.innerText = "Arahkan buah, sayuran, tanaman, botol, gelas, buku, atau benda sehari-hari lainnya ke kamera.";
+                return;
+            }
+
+            if (category === "Organik") {
+                box.className = "result-box organik";
+                badge.style.background = "#2e7d32";
+                badge.innerText = `Organik • ${labelId} (${confidence}%)`;
+                title.innerText = "🟢 Kategori Organik";
+                desc.innerText = "Mudah terurai secara alami dan berpotensi diolah menjadi kompos.";
+                speak(`Terdeteksi ${labelId}, termasuk kategori organik.`);
+            } else if (category === "Anorganik") {
+                box.className = "result-box anorganik";
+                badge.style.background = "#f57f17";
+                badge.innerText = `Anorganik • ${labelId} (${confidence}%)`;
+                title.innerText = "🟡 Kategori Anorganik";
+                desc.innerText = "Lebih lama terurai; jika berupa sampah, pilah untuk didaur ulang.";
+                speak(`Terdeteksi ${labelId}, termasuk kategori anorganik.`);
+            }
+
+            if (quizEnabled && !missionCooldown && category.toLowerCase() === currentTarget.toLowerCase()) {
+                missionCooldown = true;
+                score += 10;
+                document.getElementById("score-display").innerText = `Skor: ${score}`;
+                document.getElementById("mission-text").innerHTML =
+                    `✅ Tepat! <strong>${labelId}</strong> termasuk <strong>${currentTarget}</strong> (+10 poin).`;
+                speak(`Benar sekali! ${labelId} termasuk ${currentTarget}.`, true);
+
+                setTimeout(() => {
+                    missionCooldown = false;
+                    generateMission();
+                }, 2500);
+            }
+        }
+    </script>
+</body>
+</html>
